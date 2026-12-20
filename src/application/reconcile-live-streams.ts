@@ -17,6 +17,7 @@ export interface ReconciliationDependencies {
   notifier: StreamNotifierPort;
   stateStore: LiveStateStorePort;
   logger: LoggerPort;
+  offlineGraceMs: number;
   now?: () => number;
 }
 
@@ -30,6 +31,8 @@ export function createLiveStreamReconciler(dependencies: ReconciliationDependenc
   let reconcileInFlight: Promise<void> | null = null;
   let stateQueue: Promise<void> = Promise.resolve();
   const previewRefreshedAt = new Map<string, { streamId: string; at: number }>();
+  const lastSeenLiveAt = new Map<string, number>();
+  let loadedAt = 0;
   const now = dependencies.now ?? Date.now;
 
   function enqueueStateChange(task: () => Promise<void>): Promise<void> {
@@ -51,18 +54,23 @@ export function createLiveStreamReconciler(dependencies: ReconciliationDependenc
   async function performReconcile(): Promise<void> {
     await ensureInitialized();
     const liveStreams = await dependencies.twitch.getLiveStreams(allBroadcasterIds);
-    await endMissingStreams(liveStreams);
-    const currentState: LiveStreamState = {};
+    const currentState: LiveStreamState = await endExpiredStreams(liveStreams);
 
     for (const stream of liveStreams) {
       const subscribers = dependencies.subscribersByBroadcasterId.get(stream.broadcasterId);
       if (!subscribers || subscribers.length === 0) continue;
 
       const previous = knownLive[stream.broadcasterId];
-      const entry: LiveStreamStateEntry = previous?.streamId === stream.id
+      const resumed = isResumedStream(previous, stream);
+      if (previous && previous.streamId !== stream.id && !resumed) {
+        await endStream(previous);
+      }
+      const entry: LiveStreamStateEntry = previous && (previous.streamId === stream.id || resumed)
         ? { streamId: stream.id, deliveredTo: expandDeliveredTo(previous, subscribers), alerts: [...previous.alerts] }
         : { streamId: stream.id, deliveredTo: [], alerts: [] };
+      if (resumed) logResumed(stream);
 
+      lastSeenLiveAt.set(stream.broadcasterId, now());
       await deliverPending(stream, entry, subscribers);
       await refreshPreviews(stream, entry);
       currentState[stream.broadcasterId] = entry;
@@ -85,12 +93,15 @@ export function createLiveStreamReconciler(dependencies: ReconciliationDependenc
       }
 
       const previous = knownLive[stream.broadcasterId];
-      if (previous && previous.streamId !== stream.id) {
+      const resumed = isResumedStream(previous, stream);
+      if (previous && previous.streamId !== stream.id && !resumed) {
         await endStream(previous);
       }
-      const entry: LiveStreamStateEntry = previous?.streamId === stream.id
+      const entry: LiveStreamStateEntry = previous && (previous.streamId === stream.id || resumed)
         ? { streamId: stream.id, deliveredTo: expandDeliveredTo(previous, subscribers), alerts: [...previous.alerts] }
         : { streamId: stream.id, deliveredTo: [], alerts: [] };
+      if (resumed) logResumed(stream);
+      lastSeenLiveAt.set(stream.broadcasterId, now());
       let changed = previous?.streamId !== stream.id;
       if (previous?.deliveredTo.includes("*")) changed = true;
       if (await deliverPending(stream, entry, subscribers)) changed = true;
@@ -100,13 +111,34 @@ export function createLiveStreamReconciler(dependencies: ReconciliationDependenc
     });
   }
 
-  async function endMissingStreams(liveStreams: readonly LiveStream[]): Promise<void> {
+  async function endExpiredStreams(liveStreams: readonly LiveStream[]): Promise<LiveStreamState> {
     const liveById = new Map(liveStreams.map((stream) => [stream.broadcasterId, stream]));
-    const ended = Object.entries(knownLive).filter(([broadcasterId, entry]) => {
+    const kept: LiveStreamState = {};
+    const ended: LiveStreamStateEntry[] = [];
+    for (const [broadcasterId, entry] of Object.entries(knownLive)) {
       const current = liveById.get(broadcasterId);
-      return !current || current.id !== entry.streamId;
-    });
-    await Promise.all(ended.map(([, entry]) => endStream(entry)));
+      if (current) continue;
+      if (isWithinGrace(broadcasterId)) kept[broadcasterId] = entry;
+      else ended.push(entry);
+    }
+    await Promise.all(ended.map((entry) => endStream(entry)));
+    return kept;
+  }
+
+  function isWithinGrace(broadcasterId: string): boolean {
+    const seenAt = lastSeenLiveAt.get(broadcasterId) ?? loadedAt;
+    return now() - seenAt < dependencies.offlineGraceMs;
+  }
+
+  function isResumedStream(previous: LiveStreamStateEntry | undefined, stream: LiveStream): boolean {
+    if (!previous || previous.streamId === stream.id) return false;
+    return lastSeenLiveAt.has(stream.broadcasterId) && isWithinGrace(stream.broadcasterId);
+  }
+
+  function logResumed(stream: LiveStream): void {
+    dependencies.logger.info(
+      `Twitch stream ${stream.broadcasterLogin} resumed within the offline grace period; reusing its existing alerts`,
+    );
   }
 
   async function refreshPreviews(stream: LiveStream, entry: LiveStreamStateEntry): Promise<void> {
@@ -152,6 +184,7 @@ export function createLiveStreamReconciler(dependencies: ReconciliationDependenc
   async function ensureInitialized(): Promise<void> {
     if (initialized) return;
     knownLive = await dependencies.stateStore.load();
+    loadedAt = now();
     initialized = true;
   }
 

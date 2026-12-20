@@ -21,7 +21,7 @@ const channelList: TwitchChannel[] = [
 ];
 const index = buildSubscriberIndex(config.guilds, channelList);
 
-function fixture(options: { saved?: LiveStreamState; live?: LiveStream[]; now?: () => number } = {}) {
+function fixture(options: { saved?: LiveStreamState; live?: LiveStream[]; now?: () => number; offlineGraceMs?: number } = {}) {
   let messageCounter = 0;
   const notify = vi.fn(async () => ({ messageId: `message-${++messageCounter}` }));
   const markStreamEnded = vi.fn(async () => undefined);
@@ -45,6 +45,7 @@ function fixture(options: { saved?: LiveStreamState; live?: LiveStream[]; now?: 
     notifier: { notify, refreshPreviews, markStreamEnded },
     stateStore,
     logger,
+    offlineGraceMs: options.offlineGraceMs ?? 0,
     now: options.now,
   });
   return { notify, refreshPreviews, markStreamEnded, stateStore, twitch, logger, reconciler, get saved() { return saved; } };
@@ -323,5 +324,123 @@ describe("createLiveStreamReconciler", () => {
 
     expect(f.logger.warn).toHaveBeenCalledWith(expect.stringContaining("Discord 500"));
     expect(f.saved["id-1"]?.deliveredTo).toEqual(["guild-a:alerts-a", "guild-b:alerts-b"]);
+  });
+
+  describe("offline grace period", () => {
+    const graceMs = 5 * 60 * 1000;
+    const alerts = [
+      { guildId: "guild-a", channelId: "alerts-a", messageId: "message-1" },
+      { guildId: "guild-b", channelId: "alerts-b", messageId: "message-2" },
+    ];
+
+    async function liveThenDropped(clock: { value: number }) {
+      const f = fixture({ now: () => clock.value, offlineGraceMs: graceMs });
+      await f.reconciler.reconcile();
+      f.notify.mockClear();
+      f.twitch.getLiveStreams.mockResolvedValue([]);
+      return f;
+    }
+
+    it("keeps the alerts open while the stream is missing inside the grace period", async () => {
+      const clock = { value: 1_000_000 };
+      const f = await liveThenDropped(clock);
+      clock.value += 60_000;
+      await f.reconciler.reconcile();
+      expect(f.markStreamEnded).not.toHaveBeenCalled();
+      expect(f.saved["id-1"]?.alerts).toEqual(alerts);
+    });
+
+    it("does not announce again when the same stream returns inside the grace period", async () => {
+      const clock = { value: 1_000_000 };
+      const f = await liveThenDropped(clock);
+      clock.value += 60_000;
+      await f.reconciler.reconcile();
+      f.twitch.getLiveStreams.mockResolvedValue([stream]);
+      clock.value += 60_000;
+      await f.reconciler.reconcile();
+      expect(f.notify).not.toHaveBeenCalled();
+      expect(f.markStreamEnded).not.toHaveBeenCalled();
+      expect(f.saved["id-1"]?.alerts).toEqual(alerts);
+    });
+
+    it("reuses the alerts when a new stream ID appears inside the grace period", async () => {
+      const clock = { value: 1_000_000 };
+      const f = await liveThenDropped(clock);
+      clock.value += 90_000;
+      f.twitch.getLiveStreams.mockResolvedValue([{ ...stream, id: "stream-2" }]);
+      await f.reconciler.reconcile();
+      expect(f.notify).not.toHaveBeenCalled();
+      expect(f.markStreamEnded).not.toHaveBeenCalled();
+      expect(f.saved["id-1"]).toEqual({
+        streamId: "stream-2",
+        deliveredTo: ["guild-a:alerts-a", "guild-b:alerts-b"],
+        alerts,
+      });
+      expect(f.refreshPreviews).toHaveBeenLastCalledWith({ stream: { ...stream, id: "stream-2" }, alerts });
+    });
+
+    it("reuses the alerts when an EventSub event brings a new stream ID inside the grace period", async () => {
+      const clock = { value: 1_000_000 };
+      const f = await liveThenDropped(clock);
+      clock.value += 30_000;
+      await f.reconciler.handleOnlineEvent({ ...stream, id: "stream-2" });
+      expect(f.notify).not.toHaveBeenCalled();
+      expect(f.markStreamEnded).not.toHaveBeenCalled();
+      expect(f.saved["id-1"]?.streamId).toBe("stream-2");
+      expect(f.saved["id-1"]?.alerts).toEqual(alerts);
+    });
+
+    it("closes the alerts and drops the entry once the grace period has elapsed", async () => {
+      const clock = { value: 1_000_000 };
+      const f = await liveThenDropped(clock);
+      clock.value += graceMs;
+      await f.reconciler.reconcile();
+      expect(f.markStreamEnded).toHaveBeenCalledTimes(2);
+      expect(f.saved).toEqual({});
+    });
+
+    it("announces a new stream that starts after the grace period has elapsed", async () => {
+      const clock = { value: 1_000_000 };
+      const f = await liveThenDropped(clock);
+      clock.value += graceMs + 1_000;
+      f.twitch.getLiveStreams.mockResolvedValue([{ ...stream, id: "stream-2" }]);
+      await f.reconciler.reconcile();
+      expect(f.markStreamEnded).toHaveBeenCalledTimes(2);
+      expect(f.notify).toHaveBeenCalledTimes(2);
+    });
+
+    it("announces a new stream from an EventSub event after the grace period without waiting for a poll", async () => {
+      const clock = { value: 1_000_000 };
+      const f = await liveThenDropped(clock);
+      clock.value += graceMs + 1_000;
+      await f.reconciler.handleOnlineEvent({ ...stream, id: "stream-2" });
+      expect(f.markStreamEnded).toHaveBeenCalledTimes(2);
+      expect(f.notify).toHaveBeenCalledTimes(2);
+    });
+
+    it("treats a different stream ID from restored state as new because the gap is unknown", async () => {
+      const f = fixture({
+        saved: { "id-1": { streamId: "old-stream", deliveredTo: ["guild-a:alerts-a", "guild-b:alerts-b"], alerts } },
+        offlineGraceMs: graceMs,
+      });
+      await f.reconciler.reconcile();
+      expect(f.markStreamEnded).toHaveBeenCalledTimes(2);
+      expect(f.notify).toHaveBeenCalledTimes(2);
+    });
+
+    it("gives restored state a full grace period before closing it", async () => {
+      const clock = { value: 1_000_000 };
+      const f = fixture({
+        saved: { "id-1": { streamId: "stream-1", deliveredTo: ["guild-a:alerts-a", "guild-b:alerts-b"], alerts } },
+        live: [],
+        now: () => clock.value,
+        offlineGraceMs: graceMs,
+      });
+      await f.reconciler.reconcile();
+      expect(f.markStreamEnded).not.toHaveBeenCalled();
+      clock.value += graceMs;
+      await f.reconciler.reconcile();
+      expect(f.markStreamEnded).toHaveBeenCalledTimes(2);
+    });
   });
 });

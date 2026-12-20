@@ -17,6 +17,7 @@ A TypeScript Discord bot that posts an alert when configured Twitch channels go 
 - One bot for many Discord guilds: each server has its own alert channel and Twitch channel list.
 - Shared Twitch channels are monitored once and announced in every guild that subscribes to them.
 - The alert embed bar is Twitch purple while the stream is live and turns gray after it ends (detected by the reconciliation poll).
+- If a stream drops and comes back within `TWITCH_OFFLINE_GRACE_SECONDS` (default 300), the existing alerts are reused instead of posting new ones, even when Twitch assigns a new stream ID. The alerts are closed only once the channel has stayed offline longer than that.
 - The stream preview is uploaded with the alert and refreshed at most every 5 minutes while the stream is live, so a black first frame (common on console streams) gets replaced. Edits do not notify anyone, and the ended alert keeps the last uploaded preview inside the embed.
 - Per-subscriber delivery tracking retries failed sends without duplicating ones that already succeeded.
 - EventSub reconnects with backoff, transient Helix errors are retried, and startup is guarded: a failed Discord login exits the process so the service manager starts a healthy client.
@@ -132,7 +133,7 @@ make deploy   # build, production dependencies and code; enables the unit if nee
 
 Before the first `make deploy`, prepare `<DEST>/.env` with `600` permissions and `config/guilds.json` for production. The deploy does not copy `.env` and keeps the existing guild configuration; `make install` creates that configuration from the local copy only if it does not exist yet. The unit starts with the `ExecStart` it ships with (a secrets launcher that loads `<DEST>/.env`, or the `.env` next to the executable); the application also reads it from its working directory. With `LOG_FILE=/var/log/announcements.log` the bot also writes to that file, which `deploy/announcements.tmpfiles.conf` creates and `deploy/announcements.logrotate.conf` rotates (both installed by `make install`).
 
-`TWITCH_RECONCILE_INTERVAL_SECONDS` defaults to 60 (valid 15–3600). EventSub supplies normal near-real-time start notifications; Helix polling reconciles after reconnect/startup and recovers events missed while disconnected. State is stored under `data/live-state.json` by default.
+`TWITCH_RECONCILE_INTERVAL_SECONDS` defaults to 60 (valid 15–3600). EventSub supplies normal near-real-time start notifications; Helix polling reconciles after reconnect/startup and recovers events missed while disconnected. `TWITCH_OFFLINE_GRACE_SECONDS` defaults to 300 (valid 0–3600; 0 closes the alert as soon as the stream is missing and announces every new stream ID). State is stored under `data/live-state.json` by default.
 
 ## Development and tests
 

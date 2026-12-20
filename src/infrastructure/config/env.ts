@@ -18,6 +18,7 @@ export interface AppConfig {
   guildConfigPath: string;
   liveStatePath: string;
   reconcileIntervalSeconds: number;
+  offlineGraceSeconds: number;
   showViewerCount: boolean;
   twitchUserTokenExpiresAt: number | null;
   logLevel: string;
@@ -110,6 +111,12 @@ export function parseAppConfig(
     throw new ConfigError("TWITCH_RECONCILE_INTERVAL_SECONDS must be an integer from 15 to 3600");
   }
 
+  const rawGrace = optionalEnv(env, "TWITCH_OFFLINE_GRACE_SECONDS") ?? "300";
+  const offlineGraceSeconds = Number(rawGrace);
+  if (!Number.isInteger(offlineGraceSeconds) || offlineGraceSeconds < 0 || offlineGraceSeconds > 3600) {
+    throw new ConfigError("TWITCH_OFFLINE_GRACE_SECONDS must be an integer from 0 to 3600");
+  }
+
   return {
     discordToken: options.requireDiscordToken === false ? optionalEnv(env, "DISCORD_TOKEN") ?? "" : requireEnv(env, "DISCORD_TOKEN"),
     twitchClientId: requireEnv(env, "TWITCH_CLIENT_ID"),
@@ -124,6 +131,7 @@ export function parseAppConfig(
     guildConfigPath: resolve(optionalEnv(env, "GUILD_CONFIG_PATH") ?? "config/guilds.json"),
     liveStatePath: resolve(optionalEnv(env, "LIVE_STATE_PATH") ?? "data/live-state.json"),
     reconcileIntervalSeconds,
+    offlineGraceSeconds,
     showViewerCount,
     twitchUserTokenExpiresAt: parseOptionalEpoch(optionalEnv(env, "TWITCH_USER_TOKEN_EXPIRES_AT")),
     logLevel: optionalEnv(env, "LOG_LEVEL") ?? "info",

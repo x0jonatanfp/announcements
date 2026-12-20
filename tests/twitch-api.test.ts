@@ -17,6 +17,7 @@ const config: AppConfig = {
   guildConfigPath: "/tmp/guilds.json",
   liveStatePath: "/tmp/state.json",
   reconcileIntervalSeconds: 60,
+  offlineGraceSeconds: 300,
   showViewerCount: false,
   logLevel: "info",
   logFile: null,

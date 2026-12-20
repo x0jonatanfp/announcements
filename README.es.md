@@ -17,6 +17,7 @@ Un bot de Discord en TypeScript que publica un aviso cuando los canales de Twitc
 - Un solo bot para muchos servidores de Discord: cada servidor tiene su propio canal de avisos y su propia lista de canales de Twitch.
 - Los canales de Twitch compartidos se vigilan una sola vez y se anuncian en todos los servidores que se suscriben a ellos.
 - La barra del embed del aviso es morada (color de Twitch) mientras el directo está en curso y pasa a gris cuando termina (lo detecta el sondeo de reconciliación).
+- Si el directo se cae y vuelve dentro de `TWITCH_OFFLINE_GRACE_SECONDS` (300 por defecto), se reutilizan los avisos existentes en lugar de publicar otros nuevos, aunque Twitch asigne un `streamId` nuevo. Los avisos solo se cierran cuando el canal lleva más tiempo que eso sin emitir.
 - La miniatura del directo se sube con el aviso y se refresca como mucho cada 5 minutos mientras el directo sigue en curso, así que un primer fotograma negro (habitual al emitir desde consola) se sustituye. Las ediciones no notifican a nadie y el aviso cerrado conserva dentro del embed la última miniatura subida.
 - El seguimiento de entrega por suscriptor reintenta los envíos fallidos sin duplicar los que ya se completaron.
 - EventSub se reconecta con backoff, los errores transitorios de Helix se reintentan y el arranque está protegido: si falla el login de Discord, el proceso sale para que el gestor de servicios levante un cliente sano.
@@ -132,7 +133,7 @@ make deploy   # build, dependencias de producción y código; habilita si hace f
 
 Antes del primer `make deploy`, prepara `<DEST>/.env` con permisos `600` y `config/guilds.json` para producción. El deploy no copia `.env` y conserva la configuración de guild existente; `make install` crea esa configuración a partir de la copia local solo si aún no existe. La unidad arranca con el `ExecStart` que trae (un lanzador de secretos que carga `<DEST>/.env`, o el `.env` situado junto al ejecutable); la aplicación también lo lee desde su directorio de trabajo. Con `LOG_FILE=/var/log/announcements.log` el bot escribe además en ese fichero, que crean `deploy/announcements.tmpfiles.conf` y rota `deploy/announcements.logrotate.conf` (los instala `make install`).
 
-`TWITCH_RECONCILE_INTERVAL_SECONDS` vale 60 por defecto (válido de 15 a 3600). EventSub aporta las notificaciones normales de inicio casi en tiempo real; el sondeo de Helix reconcilia tras la reconexión o el arranque y recupera los eventos perdidos mientras estuvo desconectado. El estado se guarda por defecto en `data/live-state.json`.
+`TWITCH_RECONCILE_INTERVAL_SECONDS` vale 60 por defecto (válido de 15 a 3600). EventSub aporta las notificaciones normales de inicio casi en tiempo real; el sondeo de Helix reconcilia tras la reconexión o el arranque y recupera los eventos perdidos mientras estuvo desconectado. `TWITCH_OFFLINE_GRACE_SECONDS` vale 300 por defecto (válido de 0 a 3600; con 0 el aviso se cierra en cuanto el directo no aparece y cada `streamId` nuevo se anuncia). El estado se guarda por defecto en `data/live-state.json`.
 
 ## Desarrollo y tests
 

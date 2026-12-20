@@ -18,6 +18,7 @@ describe("parseAppConfig", () => {
       botActivityState: null,
       botActivityUrl: null,
       reconcileIntervalSeconds: 60,
+      offlineGraceSeconds: 300,
       showViewerCount: false,
       guildConfigPath: expect.stringContaining("config/guilds.json"),
       liveStatePath: expect.stringContaining("data/live-state.json"),
@@ -97,6 +98,15 @@ describe("parseAppConfig", () => {
 
   it.each(["14", "3601", "1.5", "abc"])("rejects invalid reconciliation interval %s", (interval) => {
     expect(() => parseAppConfig({ ...base, TWITCH_RECONCILE_INTERVAL_SECONDS: interval })).toThrow(/TWITCH_RECONCILE_INTERVAL_SECONDS/);
+  });
+
+  it.each(["-1", "3601", "1.5", "abc"])("rejects invalid offline grace %s", (grace) => {
+    expect(() => parseAppConfig({ ...base, TWITCH_OFFLINE_GRACE_SECONDS: grace })).toThrow(/TWITCH_OFFLINE_GRACE_SECONDS/);
+  });
+
+  it("accepts offline grace bounds, with zero disabling it", () => {
+    expect(parseAppConfig({ ...base, TWITCH_OFFLINE_GRACE_SECONDS: "0" }).offlineGraceSeconds).toBe(0);
+    expect(parseAppConfig({ ...base, TWITCH_OFFLINE_GRACE_SECONDS: "3600" }).offlineGraceSeconds).toBe(3600);
   });
 
   it("logs only to console unless LOG_FILE is set", () => {

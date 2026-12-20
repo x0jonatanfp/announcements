@@ -205,6 +205,7 @@ export function createBot(dependencies: CreateBotDependencies): BotRuntime {
     notifier,
     stateStore,
     logger,
+    offlineGraceMs: config.offlineGraceSeconds * 1000,
   });
 
   const setIntervalFn = dependencies.setIntervalFn ?? ((callback, milliseconds) => setInterval(callback, milliseconds));
