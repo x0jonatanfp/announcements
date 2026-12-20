@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file. See [commit-and-tag-version](https://github.com/absolute-version/commit-and-tag-version) for commit guidelines.
 
+## [1.3.0](https://github.com/x0jonatanfp/discord-twitch-stream-alerts/compare/v1.2.0...v1.3.0) (2026-12-20)
+
+### Features
+
+* **reconcile:** reutiliza el aviso si el directo vuelve dentro de una ventana de gracia ([2500f53](https://github.com/x0jonatanfp/discord-twitch-stream-alerts/commit/2500f532e7e7131845efee3f6eb3082487365b04))
+
 ## [1.2.0](https://github.com/x0jonatanfp/discord-twitch-stream-alerts/compare/v1.1.3...v1.2.0) (2026-12-07)
 
 ### Features
