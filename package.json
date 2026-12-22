@@ -1,5 +1,5 @@
 {
-  "name": "discord-twitch-stream-alerts",
+  "name": "announcements",
   "version": "1.3.0",
   "private": true,
   "type": "module",

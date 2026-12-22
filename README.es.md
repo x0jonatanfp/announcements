@@ -1,6 +1,6 @@
-# Alertas de directos de Twitch para Discord
+# Announcements
 
-![Alertas de directos de Twitch para Discord](assets/banner.svg)
+![Announcements: alertas de directos de Twitch para Discord](assets/banner.svg)
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Node.js](https://img.shields.io/badge/Node.js-22%2B-5FA04E?logo=nodedotjs&logoColor=white)](https://nodejs.org/)

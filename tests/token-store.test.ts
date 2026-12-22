@@ -6,7 +6,7 @@ import { saveTwitchTokens } from "../src/infrastructure/twitch/token-store.js";
 
 const directories: string[] = [];
 async function makeTempDir(): Promise<string> {
-  const directory = await mkdtemp(join(tmpdir(), "stream-alerts-test-"));
+  const directory = await mkdtemp(join(tmpdir(), "announcements-test-"));
   directories.push(directory);
   return directory;
 }
