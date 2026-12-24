@@ -1,0 +1,5 @@
+{
+  "packages": [
+    { "name": "announcements", "path": ".", "tagPrefix": "v", "versionFiles": ["package.json"] }
+  ]
+}

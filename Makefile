@@ -44,7 +44,7 @@ install:
 	sudo systemctl daemon-reload
 	if test ! -f $(DEST)/config/guilds.json; then sudo install -o $(DEPLOY_USER) -g $(DEPLOY_GROUP) -m 0600 config/guilds.json $(DEST)/config/guilds.json; fi
 
-deploy: release build
+deploy: check-clean build
 	test -f $(DEST)/.env || { echo "falta $(DEST)/.env; prepara los secretos de produccion antes del deploy"; exit 1; }
 	test -f $(DEST)/config/guilds.json || { echo "falta $(DEST)/config/guilds.json; ejecuta make install o prepara la configuracion"; exit 1; }
 	test -f $(SYSTEMD_UNIT) || { echo "falta $(SYSTEMD_UNIT); ejecuta make install"; exit 1; }
@@ -65,13 +65,7 @@ status:
 logs:
 	journalctl -u $(SERVICE).service -n 50 -f
 
-CATV := npx -y commit-and-tag-version@13.3.0
-
-.PHONY: check-clean release
+.PHONY: check-clean
 
 check-clean:
 	@test -z "$$(git status --porcelain)" || { echo "ERROR: hay cambios sin commitear; commitea antes de desplegar"; exit 1; }
-
-release: check-clean
-	$(CATV)
-	git push --follow-tags
